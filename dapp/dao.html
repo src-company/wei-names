@@ -971,6 +971,7 @@ async function connect(p){
   if(!next) return log("no wallet provider","bad");
   try{
     const [a]=await next.request({method:"eth_requestAccounts"});
+    if(!a) throw new Error("no account authorized");
     if(BigInt(await next.request({method:"eth_chainId"}))!==1n){
       await next.request({method:"wallet_switchEthereumChain",params:[{chainId:"0x1"}]});
       if(BigInt(await next.request({method:"eth_chainId"}))!==1n) throw new Error("switch the wallet to Ethereum mainnet");

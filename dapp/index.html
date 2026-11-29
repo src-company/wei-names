@@ -1628,12 +1628,14 @@ async function withRpc(fn, { tries = 2 } = {}) {
     catch (e) { lastErr = e; if (i < tries - 1) await new Promise(r => setTimeout(r, 250)); }
   }
   if (typeof _walletProvider !== 'undefined' && _walletProvider && !_isWalletConnect) {
+    let wt;
     try {
       return await Promise.race([
         fn(_walletProvider),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('wallet rpc timeout')), RPC_REQUEST_TIMEOUT))
+        new Promise((_, rej) => { wt = setTimeout(() => rej(new Error('wallet rpc timeout')), RPC_REQUEST_TIMEOUT); })
       ]);
     } catch (e) { lastErr = e; }
+    finally { clearTimeout(wt); }
   }
   throw lastErr || new Error('All RPC endpoints failed');
 }
@@ -1714,6 +1716,7 @@ function closeRpcSettings() {
 // Probe an endpoint the same way getRpc() does, with a timeout.
 async function testRpcUrl(url) {
   const p = new ethers.JsonRpcProvider(url, ethers.Network.from(1), { staticNetwork: true });
+  let tt;
   try {
     return await Promise.race([
       (async () => {
@@ -1722,9 +1725,10 @@ async function testRpcUrl(url) {
         if (!out || out === '0x') throw new Error('eth_call unsupported');
         return p.getBlockNumber();
       })(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000))
+      new Promise((_, reject) => { tt = setTimeout(() => reject(new Error('timeout')), 6000); })
     ]);
   } finally {
+    clearTimeout(tt);
     // One probe per click, and the sheet can be poked at repeatedly. Without this
     // each attempt leaves a live provider behind holding its connection open.
     try { p.destroy(); } catch (_) {}
@@ -4866,6 +4870,7 @@ async function loadOwnPosts() {
   const home = postsHomeOf(currentTokenName + '.wei');
   try {
     const res = await fetch(`${POSTS_API}/names/${tokenHexOf(tokenId)}/posts`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('posts index ' + res.status);
     const { posts } = await res.json();
     if (tokenId !== currentTokenId || !$('ppList')) return;
     let html = (posts || []).filter((p) => /^0x[0-9a-f]{64}$/.test(p?.hash || '') && typeof p.title === 'string' && Number.isFinite(p.time)).map((p) => `<div class="post-row"><span class="post-date">${new Date(p.time * 1000).toISOString().slice(0, 10)}</span>` +
@@ -4930,19 +4935,22 @@ async function refundRows(tokenId) {
 
 // The draft as its post page will look (cover, title, name, body), rendered by the gateway's own
 // page code and shown in a sandboxed frame with no scripts. Nothing is uploaded or paid for.
+let postPreviewSeq = 0;
 async function renderPostPreview() {
   const frame = $('ppPreview');
   if (!frame) return;
   const { title, body } = readPostForm();
   const bytes = postBytesFrom(title || 'Untitled', body);
+  const myPreview = ++postPreviewSeq;
   try {
     const res = await fetch(`${POSTS_API}/posts/preview?name=${encodeURIComponent(currentTokenName + '.wei')}`, { method: 'POST', body: bytes });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || 'Preview failed');
-    if ($('ppPreview') !== frame) return;
+    if ($('ppPreview') !== frame || myPreview !== postPreviewSeq) return;
     // Links open in a new tab: inside the frame they would navigate the preview away.
     frame.srcdoc = out.page.replace('<meta charset="utf-8">', '<meta charset="utf-8"><base target="_blank">');
   } catch (e) {
+    if (myPreview !== postPreviewSeq) return;
     frame.srcdoc = `<p style="font:13px Helvetica,Arial,sans-serif;color:#666;padding:20px">${escapeHtml(e.message || 'Preview failed')}</p>`;
   }
 }
@@ -5244,12 +5252,16 @@ async function initRenewTerms() {
   sel.innerHTML = termOptionsHtml();
   _renewFee = null;
   renderRenewQuote();
+  const forToken = currentTokenId;
+  let fee = null;
   try {
     const rc = readContract || contract;
-    _renewFee = await rc.getFee(byteLength(currentTokenName));
+    fee = await rc.getFee(byteLength(currentTokenName));
   } catch (e) {
-    _renewFee = null;
+    fee = null;
   }
+  if (forToken !== currentTokenId) return; // another name's panel is up now; its own init quotes it
+  _renewFee = fee;
   renderRenewQuote();
   if (!(Date.now() - (globalThis.__ethUsdAt || 0) < 60000)) rollEthUsd().then(renderRenewQuote).catch(() => {});
 }
@@ -6216,10 +6228,12 @@ function previewSubSalesToken() {
       info.textContent = '';
       return;
     }
-    const rpc = await getRpc();
     let decimals = null, symbol = '';
-    try { decimals = await getTokenDecimals(addr, rpc); } catch {}
-    try { symbol = await getTokenSymbol(addr, rpc); } catch {}
+    try {
+      const rpc = await getRpc();
+      try { decimals = await getTokenDecimals(addr, rpc); } catch {}
+      try { symbol = await getTokenSymbol(addr, rpc); } catch {}
+    } catch {}
     if (addr !== $('subSalesToken')?.value.trim()) return;
     subSalesTokenDecimals = decimals ?? 18;
     subSalesTokenSymbol = symbol;
