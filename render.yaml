@@ -107,6 +107,9 @@ services:
       # The *.<zone> wildcard cert already covers the parent, so this is DNS-only.
       - "*.slow.wei.limo"
       - "*.id.wei.limo"
+      # `ross` second-level wildcard (<x>.ross.wei.limo -> <x>.ross.wei). Needs an
+      # explicit `ross` CNAME alongside it — see the RFC 4592 note above.
+      - "*.ross.wei.limo"
       # `zswap` publishes versioned builds as <NN>.zswap.wei (02.zswap.wei carries
       # its own contenthash). This entry documents state that already exists rather
       # than requesting anything new: Render has issued the *.zswap.wei.limo cert
