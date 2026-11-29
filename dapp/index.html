@@ -6955,7 +6955,9 @@ const BASE_PORTAL_ABI = [
   'function depositTransaction(address _to, uint256 _value, uint64 _gasLimit, bool _isCreation, bytes _data) payable'
 ];
 
+let _sendBusy = false; // own flag: manage actions share isProcessing, and a send must not block them
 async function doSendEth() {
+  if (_sendBusy) return;
   if (!_signer) {
     showStatus('Connect wallet first', 'error');
     return;
@@ -6977,6 +6979,7 @@ async function doSendEth() {
     return;
   }
 
+  _sendBusy = true;
   const btn = (typeof event !== 'undefined' && event?.target) || null; if (btn) btn.disabled = true;
   try {
     // Resolve recipient (or self if empty for Base)
@@ -7029,6 +7032,7 @@ async function doSendEth() {
   } catch (e) {
     handleError(e);
   } finally {
+    _sendBusy = false;
     if (btn) btn.disabled = false;
   }
 }
