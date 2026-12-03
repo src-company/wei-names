@@ -5547,6 +5547,14 @@ function tacitIsCurrent(addr) {
   } catch (_) { return false; }
 }
 
+// Do two current-form addresses name the same wallet? One wallet has more than one
+// string: tacit.finance appends lanes (Tacit chain 0x08, post-quantum 0x10) after the
+// keys the kit derives. Compares those keys: spend, scan and pool (bytes 2..165).
+function tacitSameKeys(a, b) {
+  const keys = (s) => tacitConvertBits([...decodeTacitAddress(s).slice(6, -6)].map(c => TACIT_BECH32.indexOf(c)), 5, 8, false).slice(2, 165).join();
+  return tacitIsCurrent(a) && tacitIsCurrent(b) && keys(a) === keys(b);
+}
+
 // Tacit's address kit (tacit.finance/kit), vendored unmodified; dapp/tacit.test.mjs
 // pins its SHA-256. Loaded on the first derive, never on page load.
 let _tacitKit = null;
@@ -5606,7 +5614,7 @@ async function doTacitDerive(inputId = 'tacitAddr') {
     const addr = await deriveTacitAddress();
     if ($(inputId)) $(inputId).value = addr;
     tacitNote(addr, inputId === 'regTacitAddr' ? 'regTacitNote' : 'tacitNote');
-    showStatus('Tacit address derived — check it matches tacit.finance/pay', 'success');
+    showStatus('Tacit address derived. tacit.finance may show a longer one for this wallet; either one pays you.', 'success');
   } catch (e) {
     handleError(e);
   } finally {
@@ -5638,6 +5646,11 @@ async function doTacitDeriveAndSave() {
     if ($('tacitAddr')) { $('tacitAddr').value = addr; tacitNote(addr, 'tacitNote'); }
     const existing = currentTokenName === name ? currentTacitRecord : null;
     if (existing === addr) { showStatus(name + '.wei already has this Tacit address', 'success'); return; }
+    // The same wallet's longer form stays: writing the derived one would drop its extra lanes.
+    if (existing && tacitSameKeys(existing, addr)) {
+      showStatus(name + '.wei already has this wallet\u2019s Tacit address, in a longer form. Left as it is.', 'success');
+      return;
+    }
     // An older-format record is the expected upgrade; a different current one may be
     // another wallet's address, so stop and let the owner decide.
     if (existing && tacitIsCurrent(existing)) {

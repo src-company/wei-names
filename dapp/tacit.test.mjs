@@ -47,7 +47,7 @@ const kit = await import('data:text/javascript;base64,' + fs.readFileSync(KIT_PA
 const ctx = vm.createContext({ ethers, BigInt, Error, Uint8Array, Array, String, RegExp, console });
 vm.runInContext([
   liftConst('TACIT_BECH32'),
-  ...['tacitPolymod', 'tacitHrpExpand', 'tacitConvertBits', 'tacitIsPoint', 'decodeTacitAddress', 'tacitIsCurrent'].map(lift),
+  ...['tacitPolymod', 'tacitHrpExpand', 'tacitConvertBits', 'tacitIsPoint', 'decodeTacitAddress', 'tacitIsCurrent', 'tacitSameKeys'].map(lift),
 ].join('\n'), ctx, { filename: 'index.html:tacit' });
 const fn = (n) => vm.runInContext(n, ctx);
 
@@ -135,6 +135,21 @@ eq('older form: 0x03 (a real .wei record)', fn('tacitIsCurrent')(REAL_RECORD), f
 eq('older form: 0x81 (marked, no pool)', fn('tacitIsCurrent')(short81), false);
 eq('current form with an unknown lane beside it', fn('tacitIsCurrent')(markedUnknown), true);
 eq('invalid: not current', fn('tacitIsCurrent')('tacit1nope'), false);
+
+// ── one wallet, several strings: tacit.finance appends lanes after the same keys ──
+// Made by tacit.finance's own encoder (dapp/tacit-unified.js) for the key 0x07…07; the
+// post-quantum hash is a stand-in.
+const LONG = [
+  ['chain lane (0x8d)', 'tacit1qzxs9xyupdmvk43ew87un0hnrmqxcdtq7vjf6mhfuhvrc4mz2ktwqhm0qdk5lnmv6yyy73yd0mccau2em5n66y5a0pyh3xfuhzwmf8g39kctxqngxmx5kxhvt2xqfmf4rufjqgcrgplldjykhww6nnq83gv2kcplcplm0hgggeadk2kqtqtqrk6qpedvat59c6sdeam6ankwjfjgldpjp05v82lv45dajuwype9n88tfdv4d0ta6qyvd9zzzwq58ed9pq75eyxkangm8xxnxjyayw8vm3kn3kd7n35cp9f85dy9v4zp2d9mtf33qptxagp'],
+  ['post-quantum lane (0x95)', 'tacit1qz2s9xyupdmvk43ew87un0hnrmqxcdtq7vjf6mhfuhvrc4mz2ktwqhm0qdk5lnmv6yyy73yd0mccau2em5n66y5a0pyh3xfuhzwmf8g39kctxqngxmx5kxhvt2xqfmf4rufjqgcrgplldjykhww6nnq83gv2kcplcplm0hgggeadk2kqtqtqrk6qpedvat59c6sdeam6ankwjfjgldpjp05v82lv45dajuwype9n88tfdv4d0ta6qyvd9zzzwq58ed9pq75emskw97ppnz72skz4dctgfmy7ky4lc38myay2tq9q0qmg297vv5psg878dm'],
+  ['both lanes (0x9d)', 'tacit1qzws9xyupdmvk43ew87un0hnrmqxcdtq7vjf6mhfuhvrc4mz2ktwqhm0qdk5lnmv6yyy73yd0mccau2em5n66y5a0pyh3xfuhzwmf8g39kctxqngxmx5kxhvt2xqfmf4rufjqgcrgplldjykhww6nnq83gv2kcplcplm0hgggeadk2kqtqtqrk6qpedvat59c6sdeam6ankwjfjgldpjp05v82lv45dajuwype9n88tfdv4d0ta6qyvd9zzzwq58ed9pq75eyxkangm8xxnxjyayw8vm3kn3kd7n35cp9f85dy9v4zp2d9mtf33dct8zlqse309gtp2ku95yaj0tz2lugnajwj99szs8sd59zlxx2qc4ts230'],
+];
+for (const [label, a] of LONG) {
+  eq(`${label}: a pasted address is accepted as current`, decode(a) === a && fn('tacitIsCurrent')(a), true);
+  eq(`${label}: same wallet as the derived address`, fn('tacitSameKeys')(a, UNIFIED), true);
+}
+eq('another key is another wallet', fn('tacitSameKeys')(kit.addressesFromKey(new Uint8Array(32).fill(8)).address, UNIFIED), false);
+eq('an older form is not compared', fn('tacitSameKeys')(EXPLICIT, UNIFIED), false);
 
 // ── derive from wallet: the shipping deriveTacitAddress, with the kit ─────────
 // An EIP-191 signature by `wallet` over `m` with a random nonce: valid, low-s, and
@@ -391,13 +406,18 @@ async function deriveSave(existing, derived) {
     writeTacitRecord: async (n, id, v) => seen.push('write:' + v.slice(0, 9)),
   });
   vm.runInContext([lift('decodeTacitAddress'), lift('tacitIsCurrent'), lift('tacitPolymod'), lift('tacitHrpExpand'),
-                   lift('tacitConvertBits'), lift('tacitIsPoint'), liftConst('TACIT_BECH32'), lift('doTacitDeriveAndSave')].join('\n'),
+                   lift('tacitConvertBits'), lift('tacitIsPoint'), liftConst('TACIT_BECH32'), lift('tacitSameKeys'), lift('doTacitDeriveAndSave')].join('\n'),
                   Object.assign(c, { ethers, Uint8Array, Array, String, Error, BigInt }));
   await vm.runInContext('doTacitDeriveAndSave()', c);
   return seen;
 }
 const OTHER_UNIFIED = await (async () => { const w = ethers.Wallet.createRandom();
   return kit.addressesFromKey(kit.keyFromSignature(ethers.getBytes(await w.signMessage(msg)), { address: w.address })).address; })();
+for (const [label, a] of [...LONG, ['uppercase record', LONG[0][1].toUpperCase()]]) {
+  const seen = await deriveSave(a, UNIFIED);
+  eq(`derive & save over the same wallet, ${label}: no write, no error`,
+     !seen.some(x => x.startsWith('write:') || x.startsWith('error:')) && seen.at(-1).startsWith('success:'), true);
+}
 eq('derive & save: empty name gets written', (await deriveSave(null, UNIFIED)).some(x => x.startsWith('write:')), true);
 eq('derive & save: older record gets upgraded', (await deriveSave(REAL_RECORD, UNIFIED)).some(x => x.startsWith('write:')), true);
 eq('derive & save: same address, no transaction', (await deriveSave(UNIFIED, UNIFIED)).some(x => x.startsWith('write:')), false);
