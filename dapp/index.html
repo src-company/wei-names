@@ -1381,6 +1381,13 @@ function postsEnabled() {
 // Tacit (tacit.finance): a name's `finance.tacit` text record holds its owner's
 // tacit1… address, so Tacit apps can pay the name privately.
 const TACIT_RECORD_KEY = 'finance.tacit';
+// Starfish (tacit.finance/starfish): a name's `tacit2` text record holds its owner's short tacit2: address, so
+// Starfish can pay the name privately on Ethereum. Starfish itself writes it (it also has to keep the whole
+// address for senders), so this page links there with the name filled in.
+const TACIT2_RECORD_KEY = 'tacit2';
+function starfishLink(name) {
+  return 'https://tacit.finance/starfish/?tab=receive&name=' + encodeURIComponent(name + '.wei');
+}
 const TACIT_LOGO = 'assets/tacit.svg';
 const TACIT_BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const TACIT_PREF_PREFIX = 'wei-tacit:'; // last address this account set, to pre-fill the next
@@ -3931,7 +3938,7 @@ let manageVersion = 0;
 // the same request).
 function manageReadCalls(tokenId, name) {
   // Common text record keys to display
-  const textKeys = ['url', 'email', 'description', 'com.twitter', 'com.github', TACIT_RECORD_KEY];
+  const textKeys = ['url', 'email', 'description', 'com.twitter', 'com.github', TACIT_RECORD_KEY, TACIT2_RECORD_KEY];
   // A subdomain's staleness check needs records(parent), and the parent's id is
   // the recursive namehash of the parent label chain — no chain read required to
   // derive it (showManage is always called with tokenId === computeIdFull(name)).
@@ -4125,13 +4132,19 @@ async function showManage(tokenId, name, prefetched) {
           isOwner && !isExpiredInGrace && !isSubInactive && tacitNameOk(name) && !tacitIsCurrent(val)
             ? `<a class="act" href="#" onclick="showManageForm('tacit');return false;" title="Re-derive to the current Tacit address format">update \u2192</a>` : ''
         }</div></div>`;
+      } else if (key === TACIT2_RECORD_KEY) {
+        const on = /^tacit2:[0-9a-f]{64}$/i.test(val);
+        infoHtml += `<div><span>Starfish:</span>${on ? `<code title="${escaped}">${escapeHtml(val.slice(0, 13) + '\u2026' + val.slice(-6))}</code> <a class="act" href="https://tacit.finance/starfish/?tab=send" target="_blank" rel="noopener">pay \u2197</a>` : '<em>not a valid address</em>'}</div>`;
       } else if (key === 'com.github') {
         infoHtml += `<div><span>${label}:</span><a href="https://github.com/${escaped}" target="_blank" rel="noopener" style="color:inherit;">${escaped}</a></div>`;
       } else {
         infoHtml += `<div><span>${label}:</span>${escaped}</div>`;
       }
     }
-    if (isOwner && !isExpiredInGrace && !isSubInactive && tacitNameOk(name) && !textRecords[TACIT_RECORD_KEY]) {
+    if (isOwner && !isExpiredInGrace && !isSubInactive && tacitNameOk(name) && !textRecords[TACIT2_RECORD_KEY]) {
+      infoHtml += `<div style="font-size:11px;opacity:0.7;margin:8px 0 0;"><img src="${TACIT_LOGO}" alt="" width="12" height="12" style="vertical-align:-2px;margin-right:5px;"><a href="${escapeHtml(starfishLink(name))}" target="_blank" rel="noopener">Get paid privately on Ethereum with Starfish \u2197</a></div>`;
+    }
+    if (isOwner && !isExpiredInGrace && !isSubInactive && tacitNameOk(name) && !textRecords[TACIT_RECORD_KEY] && !textRecords[TACIT2_RECORD_KEY]) {
       infoHtml += `<div style="font-size:11px;opacity:0.55;margin:8px 0 0;"><a href="https://tacit.finance" target="_blank" rel="noopener"><img src="${TACIT_LOGO}" alt="Tacit" width="12" height="12" style="vertical-align:-2px;margin-right:5px;"></a><a href="#" onclick="showManageForm('tacit');return false;" style="color:inherit;">Get paid privately at ${escapeHtml(name)}.wei on Bitcoin, Ethereum &amp; L2s →</a></div>`;
     }
     if (postsReadable()) infoHtml += '<div id="nameBlog" style="display:none;"></div>';
@@ -4230,7 +4243,8 @@ function showManageForm(action) {
     case 'tacit':
       html = `
         <label style="display:flex;align-items:center;gap:6px;"><img src="${TACIT_LOGO}" alt="" width="14" height="14">Tacit Address</label>
-        <div style="font-size:11px;opacity:0.5;margin-bottom:8px;">Let anyone pay ${escapeHtml(currentTokenName)}.wei privately on Bitcoin, Ethereum and L2s with <a href="https://tacit.finance" target="_blank" rel="noopener" style="color:inherit;">Tacit</a>. Paste your address from tacit.finance/pay (Receive \u2192 Your Tacit address), or derive the one this wallet opens there \u2014 you'll sign twice, to check the wallet signs the same way each time. The address is public and tied to the name; the payments it receives aren't.</div>
+        <div style="font-size:12px;margin-bottom:12px;"><a href="${escapeHtml(starfishLink(currentTokenName))}" target="_blank" rel="noopener"><b>Set up Starfish \u2197</b></a><br><span style="font-size:11px;opacity:0.6;">Recommended for Ethereum: a tacit2 address, added on tacit.finance with one transaction.</span></div>
+        <div style="font-size:11px;opacity:0.5;margin-bottom:8px;">For Bitcoin and L2s, a tacit1 address: let anyone pay ${escapeHtml(currentTokenName)}.wei privately on Bitcoin, Ethereum and L2s with <a href="https://tacit.finance" target="_blank" rel="noopener" style="color:inherit;">Tacit</a>. Paste your address from tacit.finance/pay (Receive \u2192 Your Tacit address), or derive the one this wallet opens there \u2014 you'll sign twice, to check the wallet signs the same way each time. The address is public and tied to the name; the payments it receives aren't.</div>
         <input type="text" id="tacitAddr" placeholder="tacit1..." spellcheck="false" autocomplete="off" style="font-family:monospace;font-size:11px;" oninput="tacitNote(this.value, 'tacitNote')">
         <div id="tacitNote" class="tacit-note"></div>
         <button onclick="doTacitDeriveAndSave()" title="Signs the Tacit identity message twice, then saves the address. The signature never leaves this page and is discarded once the address is computed.">Derive &amp; save</button>
